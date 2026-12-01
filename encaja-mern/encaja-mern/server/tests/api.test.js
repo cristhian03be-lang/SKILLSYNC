@@ -58,7 +58,8 @@ describe('app', () => {
   test('GET /api/salud responde ok', async () => {
     const r = await request(app).get('/api/salud');
     expect(r.status).toBe(200);
-    expect(r.body).toEqual({ ok: true });
+    expect(r.body.ok).toBe(true);
+    expect(['desarrollo', 'produccion']).toContain(r.body.entorno);
   });
 
   test('una ruta inexistente devuelve 404 en JSON', async () => {
