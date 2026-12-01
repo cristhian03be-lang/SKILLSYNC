@@ -105,4 +105,4 @@ Si falta un secreto o una variable, el pipeline no falla: avisa y omite ese paso
 
 ## Equipo
 
-Proyecto del curso Desarrollo de Software Seguro, UPC.
+Proyecto del curso Arquitectura de Aplicaciones, UPC.
