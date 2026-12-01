@@ -1,12 +1,19 @@
-# Blueprint de Render para Encaja (MERN)
-# Render > New > Blueprint > elegir este repo. Crea los 2 servidores de una vez.
+# Blueprint de Render para Encaja (MERN): DOS ENTORNOS
+#   PRODUCCIÓN  (rama main)    → encaja-api     + encaja-web
+#   DESARROLLO  (rama Develop) → encaja-api-dev + encaja-web-dev
+# Render > New > Blueprint > elegir este repo. Si el Blueprint ya existe, al sincronizar crea los servicios nuevos.
+# Las APIs NO se despliegan solas: las despliega el pipeline de CI/CD (deploy hook) solo si pasan
+# pruebas, cobertura, SAST y DAST.
+
 services:
+  # ═══════════════════════════ PRODUCCIÓN ═══════════════════════════
   # 1) API (Express + MongoDB embebido)
   - type: web
     name: encaja-api
     runtime: node
     plan: free
     region: oregon
+    branch: main
     rootDir: encaja-mern/encaja-mern/server
     # --include=dev: instala mongodb-memory-server (MongoDB embebido)
     buildCommand: npm ci --include=dev
@@ -17,6 +24,8 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      - key: APP_ENV
+        value: produccion
       - key: NODE_VERSION
         value: "20"
       - key: MONGO_EMBEBIDO
@@ -36,6 +45,7 @@ services:
   - type: web
     name: encaja-web
     runtime: static
+    branch: main
     rootDir: encaja-mern/encaja-mern/client
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
@@ -48,6 +58,77 @@ services:
       - path: /*
         name: X-Frame-Options
         value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
     envVars:
       - key: VITE_API_URL
         sync: false # URL de la API + /api, ej. https://encaja-api.onrender.com/api
+      - key: VITE_ENTORNO
+        value: produccion
+
+  # ═══════════════════════════ DESARROLLO ═══════════════════════════
+  # Misma app, separada de producción: otra base de datos, otros secretos y otra URL.
+  # Aquí se prueba cada cambio (incluido el DAST con OWASP ZAP) antes de pasarlo a main.
+  # 3) API de desarrollo
+  - type: web
+    name: encaja-api-dev
+    runtime: node
+    plan: free
+    region: oregon
+    branch: Develop
+    rootDir: encaja-mern/encaja-mern/server
+    buildCommand: npm ci --include=dev
+    startCommand: npm start
+    healthCheckPath: /api/salud
+    autoDeploy: false # lo despliega el pipeline (deploy hook) cuando la rama Develop pasa todas las pruebas
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: APP_ENV
+        value: desarrollo
+      - key: NODE_VERSION
+        value: "20"
+      - key: MONGO_EMBEBIDO
+        value: "true"
+      - key: JWT_SECRET
+        generateValue: true # secreto distinto al de producción
+      - key: CLIENT_ORIGIN
+        sync: false # URL del frontend de desarrollo, ej. https://encaja-web-dev.onrender.com
+      - key: ADMIN_EMAIL
+        value: admin@encaja.pe
+      - key: ADMIN_PASSWORD
+        generateValue: true
+      - key: SCRAPING_CRON
+        value: "" # en desarrollo el scraping es solo manual (no duplica visitas a los portales)
+
+  # 4) Frontend de desarrollo (muestra la etiqueta "DESARROLLO" junto al logo)
+  - type: web
+    name: encaja-web-dev
+    runtime: static
+    branch: Develop
+    rootDir: encaja-mern/encaja-mern/client
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+    envVars:
+      - key: VITE_API_URL
+        sync: false # URL de la API de desarrollo + /api, ej. https://encaja-api-dev.onrender.com/api
+      - key: VITE_ENTORNO
+        value: desarrollo
