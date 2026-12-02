@@ -1,12 +1,17 @@
 name: CI/CD
 
+# Flujo de ramas y entornos:
+#   rama de trabajo ──PR──▶ Develop ──▶ entorno de DESARROLLO (encaja-api-dev / encaja-web-dev)
+#                           Develop ──PR──▶ main ──▶ entorno de PRODUCCIÓN (encaja-api / encaja-web)
+# Ningún entorno se despliega si falla: secretos, pruebas + cobertura, SAST o DAST.
+
 on:
   push:
   pull_request:
   workflow_dispatch:
 
 env:
-  # Cobertura mínima exigida a la API. Si es menor, el pipeline falla y NO se despliega a producción.
+  # Cobertura mínima exigida a la API. Si es menor, el pipeline falla y NO se despliega.
   COVERAGE_MIN: 85
 
 jobs:
@@ -46,7 +51,7 @@ jobs:
             const bajas = filas.filter(([, pct]) => pct < min);
             const tabla = ["| Métrica | Cobertura | Mínimo | Estado |", "|---|---|---|---|",
               ...filas.map(([k, pct]) => `| ${k} | ${pct} % | ${min} % | ${pct >= min ? "✅" : "❌"} |`)].join("\n");
-            const veredicto = bajas.length ? `❌ Cobertura insuficiente: no se permite el despliegue a producción.` : `✅ Cobertura aprobada: se permite el despliegue.`;
+            const veredicto = bajas.length ? `❌ Cobertura insuficiente: no se permite el despliegue.` : `✅ Cobertura aprobada: se permite el despliegue.`;
             fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Cobertura de la API\n\n${tabla}\n\n${veredicto}\n`);
             console.log(tabla + "\n" + veredicto);
             process.exit(bajas.length ? 1 : 0);
@@ -72,32 +77,175 @@ jobs:
       - run: npm ci
       - run: npm run build
 
+  # ──────────────────────────────── SAST ────────────────────────────────
+  # Análisis estático: revisa el CÓDIGO y las LIBRERÍAS sin ejecutar la aplicación.
+  analisis-estatico:
+    name: SAST · ESLint security + npm audit (${{ matrix.paquete }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: { paquete: [server, client] }
+    defaults: { run: { working-directory: "encaja-mern/encaja-mern/${{ matrix.paquete }}" } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: encaja-mern/encaja-mern/${{ matrix.paquete }}/package-lock.json
+      - run: npm ci
+      - name: ESLint + eslint-plugin-security (falla con reglas de alto impacto)
+        run: npm run lint
+      - name: npm audit (falla si hay vulnerabilidades altas o críticas)
+        run: npm audit --audit-level=high
+
+  semgrep:
+    # SAST con reglas OWASP Top 10 para Express, Node y React. Reporte SARIF como artefacto.
+    name: SAST · Semgrep (reglas OWASP)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+      - name: Escaneo Semgrep
+        continue-on-error: true
+        run: semgrep scan --config p/owasp-top-ten --config p/javascript --config p/nodejs --config p/react --sarif --output semgrep.sarif --metrics off
+      - name: Resumen de hallazgos
+        if: ${{ !cancelled() }}
+        run: |
+          if [ ! -f semgrep.sarif ]; then echo "Semgrep no generó reporte." >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          python3 -c '
+          import json
+          res = [r for run in json.load(open("semgrep.sarif"))["runs"] for r in run.get("results", [])]
+          print("### SAST · Semgrep\n")
+          print(f"Hallazgos: **{len(res)}**\n")
+          if res:
+              print("| Regla | Archivo | Línea |\n|---|---|---|")
+              for r in res[:50]:
+                  loc = r["locations"][0]["physicalLocation"]
+                  print("| %s | %s | %s |" % (r["ruleId"].split(".")[-1], loc["artifactLocation"]["uri"], loc["region"]["startLine"]))
+          ' >> "$GITHUB_STEP_SUMMARY"
+      - name: Guardar reporte Semgrep
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+          retention-days: 14
+
+  # ──────────────────────────────── DAST ────────────────────────────────
+  # Análisis dinámico: levanta la app COMPLETA dentro del CI (API + web) y la ataca con OWASP ZAP.
+  dast:
+    name: DAST · OWASP ZAP (app levantada en el CI)
+    needs: [api, cliente]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - name: Instalar y compilar
+        run: |
+          (cd encaja-mern/encaja-mern/server && npm ci)
+          (cd encaja-mern/encaja-mern/client && npm ci && VITE_API_URL=http://localhost:4000/api VITE_ENTORNO=ci npm run build)
+      - name: Levantar API (modo producción, MongoDB embebido) y web
+        run: |
+          cd encaja-mern/encaja-mern/server
+          NODE_ENV=production APP_ENV=ci MONGO_EMBEBIDO=true \
+          JWT_SECRET="$(openssl rand -hex 32)" ADMIN_EMAIL=admin@encaja.pe ADMIN_PASSWORD="$(openssl rand -hex 12)" \
+          CLIENT_ORIGIN=http://localhost:4173 SCRAPING_CRON= \
+          nohup npm start > "$RUNNER_TEMP/api.log" 2>&1 &
+          cd ../client
+          nohup npx vite preview --port 4173 --strictPort > "$RUNNER_TEMP/web.log" 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:4000/api/salud && curl -fsS -o /dev/null http://localhost:4173; then
+              echo; echo "App lista"; exit 0
+            fi
+            sleep 3
+          done
+          echo "::error::La app no arrancó"; cat "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log"; exit 1
+      - name: ZAP baseline · web
+        run: bash .zap/escanear.sh http://localhost:4173 web-ci
+      - name: ZAP baseline · API
+        if: ${{ !cancelled() }}
+        run: bash .zap/escanear.sh http://localhost:4000/api/salud api-ci
+      - name: Guardar reportes ZAP
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-ci
+          path: zap-reportes/
+          retention-days: 14
+
+  # ───────────────────────── ENTORNO DE DESARROLLO ─────────────────────────
+  # Rama Develop → servicios encaja-api-dev / encaja-web-dev en Render → DAST contra lo publicado.
+  despliegue-desarrollo:
+    name: Despliegue · DESARROLLO (rama Develop)
+    needs: [secretos, api, cliente, analisis-estatico, dast]
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/Develop' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: desarrollo
+      url: ${{ vars.DEV_WEB_URL }}
+    concurrency: { group: desarrollo, cancel-in-progress: true }
+    env:
+      HOOK: ${{ secrets.DEV_RENDER_DEPLOY_HOOK_URL }}
+      API_URL: ${{ vars.DEV_API_URL }}
+      WEB_URL: ${{ vars.DEV_WEB_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Desplegar API de desarrollo (Render)
+        run: |
+          if [ -z "$HOOK" ]; then echo "::warning::Falta el secreto DEV_RENDER_DEPLOY_HOOK_URL: no se desplegó desarrollo."; exit 0; fi
+          curl -fsS -X POST "$HOOK" > /dev/null && echo "API de desarrollo enviada a Render"
+      - name: Esperar a que desarrollo corra este commit
+        run: bash .github/scripts/esperar-version.sh "$API_URL" "${GITHUB_SHA::7}" desarrollo
+      - name: DAST · ZAP contra desarrollo (web y API)
+        run: |
+          if [ -z "$WEB_URL" ] || [ -z "$API_URL" ]; then echo "::notice::Sin DEV_WEB_URL / DEV_API_URL: se omite el DAST de desarrollo."; exit 0; fi
+          bash .zap/escanear.sh "$WEB_URL" web-desarrollo
+          bash .zap/escanear.sh "$API_URL/api/salud" api-desarrollo
+      - name: Guardar reportes ZAP
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-desarrollo
+          path: zap-reportes/
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # ───────────────────────── ENTORNO DE PRODUCCIÓN ─────────────────────────
+  # Rama main → encaja-api / encaja-web. Solo si TODO pasó (pruebas, cobertura, SAST y DAST).
   despliegue-produccion:
-    # Solo corre si TODO lo anterior pasó (incluida la cobertura >= 85 %) y el cambio llegó a main.
-    needs: [secretos, api, cliente]
+    name: Despliegue · PRODUCCIÓN (rama main)
+    needs: [secretos, api, cliente, analisis-estatico, dast]
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    environment: produccion
+    environment:
+      name: produccion
+      url: ${{ vars.PROD_WEB_URL }}
     concurrency: { group: produccion, cancel-in-progress: false }
+    env:
+      HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      API_URL: ${{ vars.PROD_API_URL || secrets.PROD_API_URL }}
+      WEB_URL: ${{ vars.PROD_WEB_URL }}
     steps:
-      - name: Desplegar API (Render) y frontend (Vercel)
-        env:
-          RENDER_DEPLOY_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
-          VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK_URL }}
+      - uses: actions/checkout@v4
+      - name: Desplegar API de producción (Render)
         run: |
-          if [ -z "$RENDER_DEPLOY_HOOK" ] && [ -z "$VERCEL_DEPLOY_HOOK" ]; then
-            echo "::warning::Cobertura aprobada, pero faltan los secretos RENDER_DEPLOY_HOOK_URL / VERCEL_DEPLOY_HOOK_URL: no se desplegó nada."
-            exit 0
-          fi
-          if [ -n "$RENDER_DEPLOY_HOOK" ]; then curl -fsS -X POST "$RENDER_DEPLOY_HOOK" > /dev/null && echo "API enviada a Render"; fi
-          if [ -n "$VERCEL_DEPLOY_HOOK" ]; then curl -fsS -X POST "$VERCEL_DEPLOY_HOOK" > /dev/null && echo "Frontend enviado a Vercel"; fi
-      - name: Verificar /api/salud en producción
-        env:
-          API_URL: ${{ secrets.PROD_API_URL }}
+          if [ -z "$HOOK" ]; then echo "::warning::Falta el secreto RENDER_DEPLOY_HOOK_URL: no se desplegó producción."; exit 0; fi
+          curl -fsS -X POST "$HOOK" > /dev/null && echo "API de producción enviada a Render"
+      - name: Esperar a que producción corra este commit
+        run: bash .github/scripts/esperar-version.sh "$API_URL" "${GITHUB_SHA::7}" produccion
+      - name: DAST · ZAP contra producción (solo reporte)
         run: |
-          if [ -z "$API_URL" ]; then echo "::notice::Sin PROD_API_URL: se omite el health check."; exit 0; fi
-          for i in $(seq 1 20); do
-            if curl -fsS "$API_URL/api/salud" | grep -q '"ok":true'; then echo "Producción en línea"; exit 0; fi
-            sleep 15
-          done
-          echo "::error::/api/salud no respondió después del despliegue"; exit 1
+          if [ -z "$WEB_URL" ] || [ -z "$API_URL" ]; then echo "::notice::Sin PROD_WEB_URL / PROD_API_URL: se omite el DAST de producción."; exit 0; fi
+          bash .zap/escanear.sh "$WEB_URL" web-produccion --solo-reporte
+          bash .zap/escanear.sh "$API_URL/api/salud" api-produccion --solo-reporte
+      - name: Guardar reportes ZAP
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: zap-produccion
+          path: zap-reportes/
+          if-no-files-found: ignore
+          retention-days: 14
