@@ -19,6 +19,14 @@ updates:
       # Agrupa parches y menores en un solo PR para no saturar al equipo.
       api-menores:
         update-types: ["minor", "patch"]
+    ignore:
+      # Las versiones MAYORES rompen compatibilidad (ej. mongoose 9 colgaba la conexión en las
+      # pruebas y express 5 desactiva express-mongo-sanitize, el control REQ-02 contra inyección
+      # NoSQL): se migran a mano en una rama aparte, no automáticamente.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # sanitize-html >= 2.14 usa htmlparser2 solo-ESM y Jest no lo carga: queda fijado en 2.13.1.
+      - dependency-name: "sanitize-html"
 
   # --- Cliente (React + Vite) ---
   - package-ecosystem: "npm"
@@ -35,6 +43,11 @@ updates:
     groups:
       cliente-menores:
         update-types: ["minor", "patch"]
+    ignore:
+      # Versiones MAYORES se migran a mano y juntas (react 19 + react-dom 19 + vite 8 +
+      # @vitejs/plugin-react 6 se probaron en conjunto; por separado rompían npm ci).
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
 
   # --- GitHub Actions (versiones de las acciones del pipeline) ---
   - package-ecosystem: "github-actions"
