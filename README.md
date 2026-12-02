@@ -76,8 +76,10 @@ Cada push y pull request corre:
 | `analisis-estatico` | **SAST** | ESLint + `eslint-plugin-security` y `npm audit --audit-level=high` en API y cliente | Sí |
 | `semgrep` | **SAST** | Semgrep con reglas OWASP Top 10, Node, Express y React; reporte SARIF | No (reporte) |
 | `dast` | **DAST** | levanta la API (modo producción) y la web dentro del CI y las ataca con OWASP ZAP baseline | Sí |
-| `despliegue-desarrollo` | Deploy + **DAST** | solo en `Develop`: despliega `encaja-api-dev`, espera el commit nuevo y corre ZAP contra la URL publicada | Sí |
-| `despliegue-produccion` | Deploy + **DAST** | solo en `main`: despliega `encaja-api` (con aprobación si el entorno la pide), verifica y corre ZAP (reporte) | — |
+| `despliegue-desarrollo` | Deploy + **DAST** | solo en `Develop`: despliega `encaja-api-dev` y `encaja-web-dev`, espera a que sirvan el commit nuevo y corre ZAP contra las URLs publicadas | Sí |
+| `despliegue-produccion` | Deploy + **DAST** | solo en `main`: despliega `encaja-api` y `encaja-web` (con aprobación si el entorno la pide), verifica y corre ZAP (reporte) | — |
+
+Para saber que el entorno ya corre la versión nueva, la API responde el commit en `/api/salud` y la web en `/version.json`.
 
 **SAST vs DAST:** el SAST lee el código sin ejecutarlo (encuentra `eval`, regex peligrosas, librerías vulnerables). El DAST no ve el código: ataca la app en ejecución por HTTP, como un atacante externo (cabeceras faltantes, errores expuestos, cookies inseguras). Las reglas de ZAP que rompen el pipeline están en [`.zap/reglas.tsv`](.zap/reglas.tsv). Los reportes (HTML y JSON) quedan como artefactos de cada ejecución y el resumen sale en la pestaña *Summary*.
 
@@ -87,8 +89,10 @@ Cada push y pull request corre:
 
 | Tipo | Nombre | Valor |
 |---|---|---|
-| Secret | `RENDER_DEPLOY_HOOK_URL` | deploy hook de `encaja-api` (ya existe) |
+| Secret | `RENDER_DEPLOY_HOOK_URL` | deploy hook de `encaja-api` |
+| Secret | `RENDER_WEB_DEPLOY_HOOK_URL` | deploy hook de `encaja-web` |
 | Secret | `DEV_RENDER_DEPLOY_HOOK_URL` | deploy hook de `encaja-api-dev` |
+| Secret | `DEV_RENDER_WEB_DEPLOY_HOOK_URL` | deploy hook de `encaja-web-dev` |
 | Variable | `PROD_API_URL` / `PROD_WEB_URL` | URLs de producción |
 | Variable | `DEV_API_URL` / `DEV_WEB_URL` | URLs de desarrollo |
 
@@ -99,7 +103,7 @@ Si falta un secreto o una variable, el pipeline no falla: avisa y omite ese paso
 `render.yaml` crea cuatro servicios (dos por entorno):
 
 - **encaja-api** / **encaja-api-dev**: Node 20, `npm start`. Con `MONGO_EMBEBIDO=true` levanta su propio MongoDB y corre el seed. Para datos permanentes, quitar esa variable y definir `MONGO_URI` (por ejemplo MongoDB Atlas). `autoDeploy: false`: solo los despliega el pipeline.
-- **encaja-web** / **encaja-web-dev**: sitio estático (Vite) con rewrite a `index.html` para React Router y cabeceras de seguridad (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`).
+- **encaja-web** / **encaja-web-dev**: sitio estático (Vite) con rewrite a `index.html` para React Router y cabeceras de seguridad (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`). También `autoDeploy: false`: solo las publica el pipeline.
 
 `JWT_SECRET` y `ADMIN_PASSWORD` los genera Render por servicio (distintos en cada entorno) y viven solo en su panel (Environment), nunca en el repositorio. En los servicios nuevos hay que completar a mano `CLIENT_ORIGIN` (API) y `VITE_API_URL` (web).
 

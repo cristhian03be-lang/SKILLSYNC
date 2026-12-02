@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Espera a que /api/salud del entorno responda ok y, si Render informa la versión,
-# que ya sea el commit recién desplegado (y no la versión anterior).
-# Uso: esperar-version.sh <api_url> <commit_corto> <entorno>
+# Espera a que una URL que responde {"ok":true,"version":"..."} confirme el commit recién desplegado
+# (y no la versión anterior). Sirve para la API (/api/salud) y para la web (/version.json).
+# Uso: esperar-version.sh <url_completa> <commit_corto> <nombre>
 set -uo pipefail
 
-API_URL="$1"
+URL="$1"
 COMMIT="$2"
-ENTORNO="$3"
+NOMBRE="$3"
 
-if [ -z "$API_URL" ]; then
-  echo "::notice::Sin URL de la API de $ENTORNO: se omite la verificación."
+if [ -z "$URL" ] || [[ "$URL" == /* ]]; then
+  echo "::notice::Sin URL para $NOMBRE: se omite la verificación."
   exit 0
 fi
 
 for i in $(seq 1 40); do
-  R="$(curl -fsS "$API_URL/api/salud" 2>/dev/null || true)"
+  R="$(curl -fsS "$URL" 2>/dev/null || true)"
   if echo "$R" | grep -q '"ok":true'; then
     if ! echo "$R" | grep -q '"version"' || echo "$R" | grep -q "\"version\":\"$COMMIT\""; then
-      echo "$ENTORNO en línea: $R"
+      echo "$NOMBRE en línea: $R"
       exit 0
     fi
     echo "Todavía corre la versión anterior: $R"
@@ -25,5 +25,5 @@ for i in $(seq 1 40); do
   sleep 15
 done
 
-echo "::error::$ENTORNO no respondió con el commit $COMMIT después del despliegue"
+echo "::error::$NOMBRE no respondió con el commit $COMMIT después del despliegue"
 exit 1
