@@ -19,7 +19,7 @@ jobs:
     # REQ-05: el pipeline falla si se sube una credencial (MONGO_URI, JWT_SECRET, llaves)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { fetch-depth: 0 }
       - uses: gitleaks/gitleaks-action@v2
         env: { GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
@@ -29,7 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: encaja-mern/encaja-mern/server } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -68,7 +68,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: encaja-mern/encaja-mern/client } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -87,7 +87,7 @@ jobs:
       matrix: { paquete: [server, client] }
     defaults: { run: { working-directory: "encaja-mern/encaja-mern/${{ matrix.paquete }}" } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -106,7 +106,7 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Escaneo Semgrep
         continue-on-error: true
         run: semgrep scan --config p/owasp-top-ten --config p/javascript --config p/nodejs --config p/react --sarif --output semgrep.sarif --metrics off
@@ -140,7 +140,7 @@ jobs:
     needs: [api, cliente]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
       - name: Instalar y compilar
@@ -193,7 +193,7 @@ jobs:
       API_URL: ${{ vars.DEV_API_URL }}
       WEB_URL: ${{ vars.DEV_WEB_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Desplegar API y web de desarrollo (Render)
         run: bash .github/scripts/desplegar.sh desarrollo DEV_RENDER_DEPLOY_HOOK_URL DEV_RENDER_WEB_DEPLOY_HOOK_URL
       - name: Esperar a que la API de desarrollo corra este commit
@@ -232,7 +232,7 @@ jobs:
       API_URL: ${{ vars.PROD_API_URL || secrets.PROD_API_URL }}
       WEB_URL: ${{ vars.PROD_WEB_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Desplegar API y web de producción (Render)
         run: bash .github/scripts/desplegar.sh produccion RENDER_DEPLOY_HOOK_URL RENDER_WEB_DEPLOY_HOOK_URL
       - name: Esperar a que la API de producción corra este commit
