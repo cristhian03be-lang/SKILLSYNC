@@ -58,7 +58,7 @@ jobs:
           '
       - name: Guardar reporte de cobertura
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: cobertura-api
           path: encaja-mern/encaja-mern/server/coverage/
@@ -127,7 +127,7 @@ jobs:
           ' >> "$GITHUB_STEP_SUMMARY"
       - name: Guardar reporte Semgrep
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: semgrep-sarif
           path: semgrep.sarif
@@ -170,7 +170,7 @@ jobs:
         run: bash .zap/escanear.sh http://localhost:4000/api/salud api-ci
       - name: Guardar reportes ZAP
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zap-ci
           path: zap-reportes/
@@ -208,7 +208,7 @@ jobs:
           bash .zap/escanear.sh "$API_URL/api/salud" api-desarrollo
       - name: Guardar reportes ZAP
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zap-desarrollo
           path: zap-reportes/
@@ -247,7 +247,7 @@ jobs:
           bash .zap/escanear.sh "$API_URL/api/salud" api-produccion --solo-reporte
       - name: Guardar reportes ZAP
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: zap-produccion
           path: zap-reportes/
