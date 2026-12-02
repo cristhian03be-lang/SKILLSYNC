@@ -2,8 +2,8 @@
 #   PRODUCCIÓN  (rama main)    → encaja-api     + encaja-web
 #   DESARROLLO  (rama Develop) → encaja-api-dev + encaja-web-dev
 # Render > New > Blueprint > elegir este repo. Si el Blueprint ya existe, al sincronizar crea los servicios nuevos.
-# Las APIs NO se despliegan solas: las despliega el pipeline de CI/CD (deploy hook) solo si pasan
-# pruebas, cobertura, SAST y DAST.
+# Ningún servicio se despliega solo (autoDeploy: false): los despliega el pipeline de CI/CD con
+# deploy hooks, solo si pasan pruebas, cobertura, SAST y DAST.
 
 services:
   # ═══════════════════════════ PRODUCCIÓN ═══════════════════════════
@@ -49,6 +49,7 @@ services:
     rootDir: encaja-mern/encaja-mern/client
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    autoDeploy: false # la publica el pipeline (deploy hook) solo si pasan pruebas, SAST y DAST
     routes:
       # React Router: /admin, /scraping, /acceso cargan index.html
       - type: rewrite
@@ -113,6 +114,7 @@ services:
     rootDir: encaja-mern/encaja-mern/client
     buildCommand: npm ci && npm run build
     staticPublishPath: dist
+    autoDeploy: false # la publica el pipeline (deploy hook) cuando Develop pasa todas las pruebas
     routes:
       - type: rewrite
         source: /*

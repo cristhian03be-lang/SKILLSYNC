@@ -177,7 +177,7 @@ jobs:
           retention-days: 14
 
   # ───────────────────────── ENTORNO DE DESARROLLO ─────────────────────────
-  # Rama Develop → servicios encaja-api-dev / encaja-web-dev en Render → DAST contra lo publicado.
+  # Rama Develop → encaja-api-dev + encaja-web-dev en Render → DAST contra lo publicado.
   despliegue-desarrollo:
     name: Despliegue · DESARROLLO (rama Develop)
     needs: [secretos, api, cliente, analisis-estatico, dast]
@@ -188,17 +188,19 @@ jobs:
       url: ${{ vars.DEV_WEB_URL }}
     concurrency: { group: desarrollo, cancel-in-progress: true }
     env:
-      HOOK: ${{ secrets.DEV_RENDER_DEPLOY_HOOK_URL }}
+      HOOK_API: ${{ secrets.DEV_RENDER_DEPLOY_HOOK_URL }}
+      HOOK_WEB: ${{ secrets.DEV_RENDER_WEB_DEPLOY_HOOK_URL }}
       API_URL: ${{ vars.DEV_API_URL }}
       WEB_URL: ${{ vars.DEV_WEB_URL }}
     steps:
       - uses: actions/checkout@v4
-      - name: Desplegar API de desarrollo (Render)
-        run: |
-          if [ -z "$HOOK" ]; then echo "::warning::Falta el secreto DEV_RENDER_DEPLOY_HOOK_URL: no se desplegó desarrollo."; exit 0; fi
-          curl -fsS -X POST "$HOOK" > /dev/null && echo "API de desarrollo enviada a Render"
-      - name: Esperar a que desarrollo corra este commit
-        run: bash .github/scripts/esperar-version.sh "$API_URL" "${GITHUB_SHA::7}" desarrollo
+      - name: Desplegar API y web de desarrollo (Render)
+        run: bash .github/scripts/desplegar.sh desarrollo DEV_RENDER_DEPLOY_HOOK_URL DEV_RENDER_WEB_DEPLOY_HOOK_URL
+      - name: Esperar a que la API de desarrollo corra este commit
+        run: bash .github/scripts/esperar-version.sh "${API_URL:+$API_URL/api/salud}" "${GITHUB_SHA::7}" "API de desarrollo"
+      - name: Esperar a que la web de desarrollo sirva este commit
+        if: ${{ env.HOOK_WEB != '' }}
+        run: bash .github/scripts/esperar-version.sh "${WEB_URL:+$WEB_URL/version.json}" "${GITHUB_SHA::7}" "web de desarrollo"
       - name: DAST · ZAP contra desarrollo (web y API)
         run: |
           if [ -z "$WEB_URL" ] || [ -z "$API_URL" ]; then echo "::notice::Sin DEV_WEB_URL / DEV_API_URL: se omite el DAST de desarrollo."; exit 0; fi
@@ -214,7 +216,7 @@ jobs:
           retention-days: 14
 
   # ───────────────────────── ENTORNO DE PRODUCCIÓN ─────────────────────────
-  # Rama main → encaja-api / encaja-web. Solo si TODO pasó (pruebas, cobertura, SAST y DAST).
+  # Rama main → encaja-api + encaja-web. Solo si TODO pasó (pruebas, cobertura, SAST y DAST).
   despliegue-produccion:
     name: Despliegue · PRODUCCIÓN (rama main)
     needs: [secretos, api, cliente, analisis-estatico, dast]
@@ -225,17 +227,19 @@ jobs:
       url: ${{ vars.PROD_WEB_URL }}
     concurrency: { group: produccion, cancel-in-progress: false }
     env:
-      HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      HOOK_API: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+      HOOK_WEB: ${{ secrets.RENDER_WEB_DEPLOY_HOOK_URL }}
       API_URL: ${{ vars.PROD_API_URL || secrets.PROD_API_URL }}
       WEB_URL: ${{ vars.PROD_WEB_URL }}
     steps:
       - uses: actions/checkout@v4
-      - name: Desplegar API de producción (Render)
-        run: |
-          if [ -z "$HOOK" ]; then echo "::warning::Falta el secreto RENDER_DEPLOY_HOOK_URL: no se desplegó producción."; exit 0; fi
-          curl -fsS -X POST "$HOOK" > /dev/null && echo "API de producción enviada a Render"
-      - name: Esperar a que producción corra este commit
-        run: bash .github/scripts/esperar-version.sh "$API_URL" "${GITHUB_SHA::7}" produccion
+      - name: Desplegar API y web de producción (Render)
+        run: bash .github/scripts/desplegar.sh produccion RENDER_DEPLOY_HOOK_URL RENDER_WEB_DEPLOY_HOOK_URL
+      - name: Esperar a que la API de producción corra este commit
+        run: bash .github/scripts/esperar-version.sh "${API_URL:+$API_URL/api/salud}" "${GITHUB_SHA::7}" "API de producción"
+      - name: Esperar a que la web de producción sirva este commit
+        if: ${{ env.HOOK_WEB != '' }}
+        run: bash .github/scripts/esperar-version.sh "${WEB_URL:+$WEB_URL/version.json}" "${GITHUB_SHA::7}" "web de producción"
       - name: DAST · ZAP contra producción (solo reporte)
         run: |
           if [ -z "$WEB_URL" ] || [ -z "$API_URL" ]; then echo "::notice::Sin PROD_WEB_URL / PROD_API_URL: se omite el DAST de producción."; exit 0; fi
