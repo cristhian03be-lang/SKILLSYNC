@@ -6,18 +6,22 @@ const config = require('./config');
 const app = require('./app');
 const { scrapearTodo } = require('./services/scraper/runner');
 
-// Sin MONGO_URI (MONGO_EMBEBIDO=true), la API levanta su propio MongoDB dentro del servidor.
-// Sirve para la demo en Render sin cuentas externas; los datos se reinician cuando el servidor se reinicia.
+// Base de datos:
+//  - MONGO_URI (ej. MongoDB Atlas): datos PERMANENTES; usuarios y progreso sobreviven a reinicios.
+//  - MONGO_EMBEBIDO=true: la API levanta su propio MongoDB dentro del servidor (sin cuentas externas);
+//    los datos se BORRAN cuando el servidor se reinicia. Solo para demos o pruebas.
 async function prepararBaseDeDatos() {
-  if (process.env.MONGO_EMBEBIDO !== 'true') return;
-  const { MongoMemoryServer } = require('mongodb-memory-server');
-  const mongo = await MongoMemoryServer.create({
-    instance: { dbName: 'encaja', args: ['--wiredTigerCacheSizeGB', '0.25'] },
-  });
-  config.mongoUri = mongo.getUri('encaja');
-  process.env.MONGO_URI = config.mongoUri;
-  console.log('MongoDB embebido iniciado');
-  // Carga carreras, administrador y ofertas de muestra (el seed es idempotente)
+  if (process.env.MONGO_EMBEBIDO === 'true') {
+    const { MongoMemoryServer } = require('mongodb-memory-server');
+    const mongo = await MongoMemoryServer.create({
+      instance: { dbName: 'encaja', args: ['--wiredTigerCacheSizeGB', '0.25'] },
+    });
+    config.mongoUri = mongo.getUri('encaja');
+    process.env.MONGO_URI = config.mongoUri;
+    console.log('MongoDB embebido iniciado (los datos se borran al reiniciar)');
+  }
+  // Carga carreras, administrador y ofertas de muestra en cualquier base. Es idempotente:
+  // solo inserta lo que falta ($setOnInsert) y nunca borra ni modifica usuarios existentes.
   execFileSync(process.execPath, [path.join(__dirname, 'seed.js')], { stdio: 'inherit', env: process.env });
 }
 

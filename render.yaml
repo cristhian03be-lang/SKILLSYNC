@@ -7,7 +7,7 @@
 
 services:
   # ═══════════════════════════ PRODUCCIÓN ═══════════════════════════
-  # 1) API (Express + MongoDB embebido)
+  # 1) API (Express + MongoDB Atlas)
   - type: web
     name: encaja-api
     runtime: node
@@ -15,9 +15,9 @@ services:
     region: oregon
     branch: main
     rootDir: encaja-mern/encaja-mern/server
-    # --include=dev: instala mongodb-memory-server (MongoDB embebido)
+    # --include=dev: instala mongodb-memory-server (solo se usa si MONGO_EMBEBIDO=true)
     buildCommand: npm ci --include=dev
-    # Al iniciar levanta MongoDB embebido y corre el seed (carreras, admin y ofertas de muestra)
+    # Al iniciar corre el seed idempotente (carreras, admin y ofertas de muestra; no borra usuarios)
     startCommand: npm start
     healthCheckPath: /api/salud
     autoDeploy: false # lo despliega el pipeline de CI/CD (deploy hook) solo si pasan las pruebas
@@ -29,7 +29,9 @@ services:
       - key: NODE_VERSION
         value: "20"
       - key: MONGO_EMBEBIDO
-        value: "true" # MongoDB dentro del servidor: sin cuentas externas (los datos se reinician al reiniciar)
+        value: "false" # datos permanentes en MongoDB Atlas (true = base temporal que se borra al reiniciar)
+      - key: MONGO_URI
+        sync: false # cadena de conexión de MongoDB Atlas, base encaja_prod. Secreta: solo en el panel de Render
       - key: JWT_SECRET
         generateValue: true # Render genera un secreto aleatorio
       - key: CLIENT_ORIGIN
@@ -94,7 +96,9 @@ services:
       - key: NODE_VERSION
         value: "20"
       - key: MONGO_EMBEBIDO
-        value: "true"
+        value: "false" # datos permanentes en MongoDB Atlas (true = base temporal que se borra al reiniciar)
+      - key: MONGO_URI
+        sync: false # cadena de conexión de MongoDB Atlas, base encaja_dev. Secreta: solo en el panel de Render
       - key: JWT_SECRET
         generateValue: true # secreto distinto al de producción
       - key: CLIENT_ORIGIN
