@@ -11,7 +11,7 @@ Plataforma web (stack MERN) que le muestra a un estudiante o egresado **qué com
 
 El entorno de **desarrollo** (`encaja-web-dev` / `encaja-api-dev`) está explicado más abajo, en la sección Entornos.
 
-> Plan gratis de Render: el servidor se duerme tras 15 min sin uso y tarda ~1 min en despertar. La API usa MongoDB embebido, así que los usuarios de prueba se reinician cuando el servidor se reinicia (las carreras, el administrador y las ofertas de muestra se cargan solos al iniciar).
+> Plan gratis de Render: el servidor se duerme tras 15 min sin uso y tarda ~1 min en despertar. Los datos (usuarios, progreso, CV) se guardan de forma permanente en MongoDB Atlas; al iniciar, la API carga sola lo que falte (carreras, administrador y ofertas de muestra) sin borrar nada.
 
 ## Tres interfaces
 
@@ -46,7 +46,7 @@ Cómo correrlo en local, la API, la matriz de riesgos → requisitos → pruebas
 | API | `localhost:4000` | `encaja-api-dev` | `encaja-api` |
 | Web | `localhost:5173` | `encaja-web-dev` (etiqueta **DESARROLLO**) | `encaja-web` |
 | `APP_ENV` | `desarrollo` | `desarrollo` | `produccion` |
-| Base de datos | Docker (`docker compose up -d`) o `MONGO_EMBEBIDO=true` | MongoDB embebido propio | MongoDB embebido propio |
+| Base de datos | Docker (`docker compose up -d`) o `MONGO_EMBEBIDO=true` (temporal) | MongoDB Atlas, base `encaja_dev` (permanente) | MongoDB Atlas, base `encaja_prod` (permanente) |
 | Secretos | `.env` local (nunca se sube) | generados por Render, distintos a producción | generados por Render |
 | Scraping automático | apagado | apagado (solo manual) | diario 06:00 |
 | Se despliega | a mano (`npm run dev`) | pipeline, si pasa todo | pipeline, si pasa todo |
@@ -102,7 +102,7 @@ Si falta un secreto o una variable, el pipeline no falla: avisa y omite ese paso
 
 `render.yaml` crea cuatro servicios (dos por entorno):
 
-- **encaja-api** / **encaja-api-dev**: Node 20, `npm start`. Con `MONGO_EMBEBIDO=true` levanta su propio MongoDB y corre el seed. Para datos permanentes, quitar esa variable y definir `MONGO_URI` (por ejemplo MongoDB Atlas). `autoDeploy: false`: solo los despliega el pipeline.
+- **encaja-api** / **encaja-api-dev**: Node 20, `npm start`. Se conectan a **MongoDB Atlas** con `MONGO_URI` (secreto, solo en el panel de Render; una base por entorno: `encaja_prod` y `encaja_dev`), así que los usuarios y su progreso no se pierden al reiniciar. Al iniciar corren el seed idempotente (solo inserta lo que falta). Con `MONGO_EMBEBIDO=true` levantan un MongoDB temporal dentro del servidor (se borra al reiniciar; lo usa el DAST del CI). `autoDeploy: false`: solo los despliega el pipeline.
 - **encaja-web** / **encaja-web-dev**: sitio estático (Vite) con rewrite a `index.html` para React Router y cabeceras de seguridad (`X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`). También `autoDeploy: false`: solo las publica el pipeline.
 
 `JWT_SECRET` y `ADMIN_PASSWORD` los genera Render por servicio (distintos en cada entorno) y viven solo en su panel (Environment), nunca en el repositorio. En los servicios nuevos hay que completar a mano `CLIENT_ORIGIN` (API) y `VITE_API_URL` (web).
